@@ -1,30 +1,38 @@
-from pypdf import PdfReader
-import ollama
+from langchain.document_loaders import PyPDFLoader
+from langchain.text_splitter import CharacterTextSplitter
+from langchain.vectorstores import FAISS
+from langchain.embeddings import OllamaEmbeddings
+from langchain.llms import Ollama
 
-print("📄 Loading PDF...")
+# Load PDF
+loader = PyPDFLoader("sample.pdf")
+documents = loader.load()
 
-reader = PdfReader("sample.pdf")
-text = ""
+# Split into chunks
+text_splitter = CharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+docs = text_splitter.split_documents(documents)
 
-for page in reader.pages:
-    content = page.extract_text()
-    if content:
-        text += content
+# Convert to embeddings
+embeddings = OllamaEmbeddings(model="llama3")
+db = FAISS.from_documents(docs, embeddings)
 
-print("✅ Ready! Ask questions (type 'exit' to quit)\n")
+# Load model
+llm = Ollama(model="llama3")
 
+# Chat loop
 while True:
-    q = input("You: ")
+    query = input("\nAsk something about PDF: ")
 
-    if q.lower() == "exit":
+    if query.lower() == "exit":
         break
 
-    res = ollama.chat(
-        model="llama3",
-        messages=[
-            {"role": "system", "content": text},
-            {"role": "user", "content": q}
-        ]
-    )
+    # Search relevant chunks
+    docs = db.similarity_search(query)
 
-    print("\nAI:", res["message"]["content"], "\n")
+    # Combine context
+    context = "\n".join([doc.page_content for doc in docs])
+
+    # Ask model
+    response = llm.invoke(f"Answer based on this:\n{context}\n\nQuestion: {query}")
+
+    print("\nAnswer:\n", response)
